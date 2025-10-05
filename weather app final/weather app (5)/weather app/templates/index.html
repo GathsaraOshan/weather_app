@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WeatherMate</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #00001a;
+            color: #e2e8f0;
+        }
+
+        /* --- NEW: Glassmorphism Style --- */
+        .card {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            /* For Safari */
+            border-radius: 1rem;
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.37);
+            color: #f1f5f9;
+            /* Light text for content inside cards */
+        }
+
+        /* Styling for inputs to match the glass effect */
+        .glass-input {
+            background: rgba(0, 0, 0, 0.2);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: white;
+        }
+
+        .glass-input::placeholder {
+            color: #94a3b8;
+        }
+
+        select.glass-input option {
+            background: #1e293b;
+        }
+
+
+        .btn-primary {
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            background: linear-gradient(to right, #3b82f6, #6366f1);
+            border: none;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 10px 20px -5px rgba(59, 130, 246, 0.4);
+        }
+
+        .btn-primary:disabled {
+            background: #475569;
+            transform: none;
+            box-shadow: none;
+            cursor: not-allowed;
+            opacity: 0.5;
+        }
+
+        .map-container {
+            height: 300px;
+            width: 100%;
+            border-radius: 0.75rem;
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            z-index: 0;
+        }
+
+        .advanced-options {
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.5s ease-in-out;
+        }
+
+        #comparison-sidebar {
+            position: fixed;
+            top: 0;
+            right: -450px;
+            width: 420px;
+            height: 100%;
+            background: rgba(15, 23, 42, 0.75);
+            /* Darker glass for sidebar */
+            backdrop-filter: blur(15px);
+            -webkit-backdrop-filter: blur(15px);
+            border-left: 1px solid rgba(255, 255, 255, 0.18);
+            box-shadow: -10px 0 25px rgba(0, 0, 0, 0.1);
+            transition: right 0.4s ease-in-out;
+            z-index: 50;
+            display: flex;
+            flex-direction: column;
+            color: #f1f5f9;
+        }
+
+        #comparison-sidebar.open {
+            right: 0;
+        }
+
+        .sidebar-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.5);
+            z-index: 40;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.4s ease;
+        }
+
+        .sidebar-overlay.open {
+            opacity: 1;
+            visibility: visible;
+        }
+
+        #starfield-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: -1;
+        }
+
+        /* Print styles remain the same */
+        @media print {
+            body {
+                background-color: white;
+                font-size: 12pt;
+            }
+
+            #main-input-container,
+            #loading,
+            #comparison-sidebar,
+            .sidebar-overlay,
+            .leaflet-control-container,
+            #starfield-canvas {
+                display: none !important;
+            }
+
+            #results {
+                display: block !important;
+                box-shadow: none;
+                border: none;
+            }
+
+            .card {
+                background: white;
+                box-shadow: none;
+                border: 1px solid #ccc;
+                page-break-inside: avoid;
+                color: black !important;
+            }
+
+            .btn-primary,
+            #print-report-btn {
+                display: none;
+            }
+
+            .no-print {
+                display: none !important;
+            }
+
+            #results .card {
+                margin-top: 1.5rem;
+            }
+
+            canvas {
+                max-width: 100% !important;
+            }
+
+            h1,
+            h2,
+            h3,
+            h4,
+            p,
+            div,
+            span {
+                color: black !important;
+            }
+        }
+    </style>
+</head>
+
+<body class="p-4 md:p-8">
+
+    <canvas id="starfield-canvas"></canvas>
+
+    <div class="max-w-4xl mx-auto space-y-8">
+        <header class="text-center no-print">
+            <h1 class="text-4xl md:text-5xl font-extrabold text-white mb-2">WeatherMate</h1>
+            <p class="text-lg text-slate-300">Turning History Into Future Forecasts.</p>
+        </header>
+
+        <!-- NEW: Restructured Input into Tiles -->
+        <div id="main-input-container" class="space-y-6">
+            <!-- Location Card -->
+            <div class="card p-6 md:p-8 space-y-4">
+                <div class="border-b border-white/20 pb-2">
+                    <h2 class="text-2xl font-bold">📍 Location</h2>
+                </div>
+                <div class="flex">
+                    <input type="text" id="citySearchA" placeholder="e.g., Colombo, Sri Lanka"
+                        class="glass-input flex-grow px-4 py-2 rounded-l-lg shadow-sm">
+                    <button onclick="searchCity('A')"
+                        class="px-5 py-2 bg-slate-600 text-white font-semibold rounded-r-lg hover:bg-slate-700">Search</button>
+                </div>
+                <div id="mapA" class="map-container"></div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div><label for="latitudeA" class="block text-sm font-medium text-slate-300">Latitude</label><input
+                            type="text" id="latitudeA" readonly
+                            class="w-full mt-1 px-3 py-2 border bg-slate-700/50 border-white/20 rounded-md text-white">
+                    </div>
+                    <div><label for="longitudeA"
+                            class="block text-sm font-medium text-slate-300">Longitude</label><input type="text"
+                            id="longitudeA" readonly
+                            class="w-full mt-1 px-3 py-2 border bg-slate-700/50 border-white/20 rounded-md text-white">
+                    </div>
+                </div>
+                <input type="hidden" id="locationNameA" value="">
+            </div>
+
+            <!-- Date Card -->
+            <div class="card p-6 md:p-8 space-y-4">
+                <div class="border-b border-white/20 pb-2">
+                    <h2 class="text-2xl font-bold">🗓️ Date</h2>
+                </div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div><label for="month" class="block text-sm font-medium text-slate-300">Start Month</label><select
+                            id="month" class="glass-input w-full mt-1 px-3 py-2 rounded-md shadow-sm"></select></div>
+                    <div><label for="day" class="block text-sm font-medium text-slate-300">Start Day</label><select
+                            id="day" disabled class="glass-input w-full mt-1 px-3 py-2 rounded-md shadow-sm"></select>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Advanced Options Card -->
+            <div class="card p-6 md:p-8">
+                <label for="advanced-toggle" class="flex justify-between items-center cursor-pointer">
+                    <h2 class="text-2xl font-bold">⚙️ Advanced Options</h2>
+                    <input type="checkbox" id="advanced-toggle" class="hidden">
+                    <span id="toggle-icon"
+                        class="text-3xl font-light text-slate-400 transform transition-transform">+</span>
+                </label>
+                <div id="advanced-options-content"
+                    class="advanced-options mt-4 pt-4 border-t border-white/20 space-y-4">
+                    <div class="space-y-3 pt-2">
+                        <h3 class="text-lg font-semibold text-slate-300 border-b border-white/20 pb-2 mb-3">Customize
+                            Conditions</h3>
+                        <div><label for="hot_temp" class="block text-sm font-medium text-slate-300">"Hot" is over <span
+                                    id="hot_temp_val" class="font-bold text-blue-400">90</span>°F</label><input
+                                type="range" id="hot_temp" min="70" max="120" value="90" class="w-full"></div>
+                        <div><label for="cold_temp" class="block text-sm font-medium text-slate-300">"Cold" is under
+                                <span id="cold_temp_val" class="font-bold text-blue-400">32</span>°F</label><input
+                                type="range" id="cold_temp" min="0" max="60" value="32" class="w-full"></div>
+                        <div><label for="wet_precip" class="block text-sm font-medium text-slate-300">"Wet" is over
+                                <span id="wet_precip_val" class="font-bold text-blue-400">0.50</span>
+                                inches</label><input type="range" id="wet_precip" min="0.05" max="2.0" step="0.05"
+                                value="0.5" class="w-full"></div>
+                        <div><label for="windy_speed" class="block text-sm font-medium text-slate-300">"Windy" is over
+                                <span id="windy_speed_val" class="font-bold text-blue-400">25</span> MPH</label><input
+                                type="range" id="windy_speed" min="10" max="50" value="25" class="w-full"></div>
+                    </div>
+                    <div class="pt-4 border-t border-white/20"><label for="num_days"
+                            class="block text-sm font-medium text-slate-300">Analyze a Date Range</label><input
+                            type="number" id="num_days" value="1" min="1" max="7"
+                            class="glass-input w-full mt-1 px-3 py-2 rounded-md shadow-sm">
+                        <p class="text-xs text-slate-400 mt-1">Analyze a continuous period (max 7 days).</p>
+                    </div>
+                    <div class="relative flex items-start pt-4 border-t border-white/20">
+                        <div class="flex items-center h-5"><input id="time_of_day_analysis" type="checkbox"
+                                class="h-4 w-4 text-blue-600 border-gray-300 rounded"></div>
+                        <div class="ml-3 text-sm"><label for="time_of_day_analysis"
+                                class="font-medium text-slate-300">Include Morning/Afternoon Analysis</label></div>
+                    </div>
+                    <div class="pt-4 border-t border-white/20">
+                        <label for="activity_profile" class="block text-sm font-medium text-slate-300">Get AI-Powered
+                            Advice</label>
+                        <select id="activity_profile" class="glass-input w-full mt-1 px-3 py-2 rounded-md shadow-sm">
+                            <option value="none" selected>None (Just get weather data)</option>
+                            <option value="beach_day">For a Beach Day</option>
+                            <option value="hiking">For a Hiking Trip</option>
+                            <option value="play_day">For an Outdoor Play Day</option>
+                            <option value="event">For an Outdoor Event</option>
+                        </select>
+                        <p class="text-xs text-slate-400 mt-1">Generates a recommendation based on your activity.</p>
+                    </div>
+                    <div class="pt-4 border-t border-white/20">
+                        <label class="block text-sm font-medium text-slate-300">Compare Locations</label>
+                        <button id="open-sidebar-btn"
+                            class="w-full mt-1 px-4 py-2 text-sm font-semibold text-white bg-indigo-500 rounded-lg hover:bg-indigo-600 transition">Compare
+                            with another location</button>
+                    </div>
+                </div>
+            </div>
+            <button id="calculateBtn" class="btn-primary w-full mt-6 py-4 text-white font-bold text-xl rounded-xl"
+                disabled>Analyze Weather</button>
+        </div>
+
+        <div id="loading" class="hidden text-center card p-8 flex items-center justify-center">
+            <div
+                class="animate-spin inline-block w-8 h-8 border-4 border-blue-500 border-t-transparent rounded-full mr-4">
+            </div><span class="text-slate-100 font-semibold text-lg">Analyzing decades of NASA data...</span>
+        </div>
+        <div id="results" class="hidden space-y-8"></div>
+    </div>
+
+    <div id="sidebar-overlay" class="sidebar-overlay"></div>
+    <div id="comparison-sidebar">
+        <div class="p-6 border-b border-white/20 flex justify-between items-center">
+            <h2 class="text-2xl font-bold">📍 Compare with Location B</h2><button id="close-sidebar-btn"
+                class="text-2xl text-slate-400 hover:text-white">&times;</button>
+        </div>
+        <div class="p-6 space-y-4 overflow-y-auto">
+            <div class="flex"><input type="text" id="citySearchB" placeholder="e.g., Malé, Maldives"
+                    class="glass-input flex-grow px-4 py-2 rounded-l-lg shadow-sm"><button onclick="searchCity('B')"
+                    class="px-5 py-2 bg-slate-600 text-white font-semibold rounded-r-lg hover:bg-slate-700">Search</button>
+            </div>
+            <div id="mapB" class="map-container"></div>
+            <div class="grid grid-cols-2 gap-4">
+                <div><label for="latitudeB" class="block text-sm font-medium text-slate-300">Latitude</label><input
+                        type="text" id="latitudeB" readonly
+                        class="w-full mt-1 px-3 py-2 border bg-slate-700/50 border-white/20 rounded-md"></div>
+                <div><label for="longitudeB" class="block text-sm font-medium text-slate-300">Longitude</label><input
+                        type="text" id="longitudeB" readonly
+                        class="w-full mt-1 px-3 py-2 border bg-slate-700/50 border-white/20 rounded-md"></div>
+            </div>
+            <input type="hidden" id="locationNameB" value="">
+        </div>
+        <div class="p-6 mt-auto border-t border-white/20"><button id="compareBtn"
+                class="btn-primary w-full py-3 text-white font-bold text-lg rounded-xl" disabled>Compare
+                Locations</button></div>
+    </div>
+
+    <script>
+        // This is the full, complete, and correct script.
+        const API_URL = '/calculate';
+        let mapA, markerA, mapB, markerB, trendChart;
+
+        function initApp() {
+            initMap('A', 6.9271, 79.8612, 'Colombo, Sri Lanka');
+            initMap('B', 4.1755, 73.5093, 'Malé, Maldives');
+            populateSelectors();
+            setupEventListeners();
+            updateSliderValues();
+            initStarfield();
+        }
+
+        // All other functions are unchanged and included below for completeness.
+        function initMap(id, lat, lon, name) {
+            const mapEl = id === 'A' ? 'mapA' : 'mapB';
+            let map = L.map(mapEl).setView([lat, lon], 8);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(map);
+            if (id === 'A') {
+                mapA = map;
+                updateCoordinates('A', lat, lon, name);
+                mapA.on('click', e => updateCoordinates('A', e.latlng.lat, e.latlng.lng, "Selected Location"));
+            } else {
+                mapB = map;
+                updateCoordinates('B', lat, lon, name);
+                mapB.on('click', e => updateCoordinates('B', e.latlng.lat, e.latlng.lng, "Selected Location"));
+            }
+        }
+
+        function setupEventListeners() {
+            document.getElementById('month').addEventListener('change', () => updateDayOptions());
+            document.getElementById('day').addEventListener('change', checkInputs);
+            document.getElementById('calculateBtn').addEventListener('click', calculateSingle);
+            document.getElementById('open-sidebar-btn').addEventListener('click', toggleSidebar);
+            document.getElementById('close-sidebar-btn').addEventListener('click', toggleSidebar);
+            document.getElementById('sidebar-overlay').addEventListener('click', toggleSidebar);
+            document.getElementById('compareBtn').addEventListener('click', calculateComparison);
+            document.getElementById('citySearchA').addEventListener('keydown', e => e.key === 'Enter' && searchCity('A'));
+            document.getElementById('citySearchB').addEventListener('keydown', e => e.key === 'Enter' && searchCity('B'));
+            ['hot_temp', 'cold_temp', 'wet_precip', 'windy_speed'].forEach(id => {
+                document.getElementById(id).addEventListener('input', updateSliderValues);
+            });
+            const toggle = document.getElementById('advanced-toggle');
+            toggle.addEventListener('change', () => {
+                const content = document.getElementById('advanced-options-content');
+                const icon = document.getElementById('toggle-icon');
+                if (toggle.checked) { content.style.maxHeight = content.scrollHeight + "px"; icon.style.transform = "rotate(45deg)"; }
+                else { content.style.maxHeight = "0"; icon.style.transform = "rotate(0deg)"; }
+            });
+        }
+
+        function toggleSidebar() {
+            document.getElementById('comparison-sidebar').classList.toggle('open');
+            document.getElementById('sidebar-overlay').classList.toggle('open');
+            setTimeout(() => { if (mapB) mapB.invalidateSize(); }, 400);
+        }
+
+        function getBaseQuery() {
+            return {
+                month: document.getElementById('month').value, day: document.getElementById('day').value,
+                hot_temp: document.getElementById('hot_temp').value, cold_temp: document.getElementById('cold_temp').value,
+                wet_precip: document.getElementById('wet_precip').value, windy_speed: document.getElementById('windy_speed').value,
+                num_days: document.getElementById('num_days').value,
+                time_of_day_analysis: document.getElementById('time_of_day_analysis').checked,
+                activity_profile: document.getElementById('activity_profile').value
+            };
+        }
+
+        async function calculateSingle() {
+            let query = getBaseQuery();
+            query.latitude = document.getElementById('latitudeA').value;
+            query.longitude = document.getElementById('longitudeA').value;
+            await runAnalysis(query);
+        }
+
+        async function calculateComparison() {
+            let query = getBaseQuery();
+            query.locations = [
+                { name: document.getElementById('locationNameA').value, lat: document.getElementById('latitudeA').value, lon: document.getElementById('longitudeA').value },
+                { name: document.getElementById('locationNameB').value, lat: document.getElementById('latitudeB').value, lon: document.getElementById('longitudeB').value }
+            ];
+            await runAnalysis(query);
+            toggleSidebar();
+        }
+
+        async function runAnalysis(query) {
+            document.getElementById('loading').classList.remove('hidden');
+            document.getElementById('results').classList.add('hidden');
+            try {
+                const response = await fetch(API_URL, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(query)
+                });
+                const result = await response.json();
+                if (result.status === 'success') {
+                    if (result.type === 'comparison') {
+                        displayComparisonResults(result.data);
+                    } else {
+                        displaySingleResults(result.data);
+                    }
+                    const activityProfile = document.getElementById('activity_profile').value;
+                    if (activityProfile !== 'none') {
+                        getAIAdvice(result.data, result.type);
+                    }
+                } else {
+                    showMessage(`Error: ${result.message}`, 'bg-red-500');
+                }
+            } catch (error) {
+                showMessage('Could not connect to the backend server.', 'bg-red-500');
+            } finally {
+                document.getElementById('loading').classList.add('hidden');
+            }
+        }
+
+        async function getAIAdvice(weatherData, type) {
+            const adviceCard = document.getElementById('ai-advice-card');
+            if (!adviceCard) return;
+
+            adviceCard.classList.remove('hidden');
+            document.getElementById('ai-advice-loading').classList.remove('hidden');
+            document.getElementById('ai-advice-content').innerHTML = '';
+
+            try {
+                const response = await fetch('/get-advice', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        weather_data: weatherData,
+                        activity_profile: document.getElementById('activity_profile').value,
+                        is_comparison: type === 'comparison',
+                        location_name: document.getElementById('locationNameA').value.split(',')[0]
+                    })
+                });
+                const result = await response.json();
+                document.getElementById('ai-advice-content').innerHTML = result.advice.replace(/\n/g, '<br>');
+
+            } catch (error) {
+                document.getElementById('ai-advice-content').innerHTML = 'Could not fetch AI advice.';
+            } finally {
+                document.getElementById('ai-advice-loading').classList.add('hidden');
+            }
+        }
+
+        function getChanceLabel(probability) {
+            if (probability > 75) return 'Very High';
+            if (probability > 50) return 'High';
+            if (probability > 25) return 'Moderate';
+            return 'Low';
+        }
+
+        function displaySingleResults(data) {
+            document.getElementById('results').classList.remove('hidden');
+            const resultsContainer = document.getElementById('results');
+            const locationName = document.getElementById('locationNameA').value.split(',')[0];
+
+            let riskLevel = 'Favorable';
+            let riskText = 'Historical conditions look good for most activities.';
+            let riskIcon = '✅';
+            let riskColor = 'bg-green-500/20 text-green-300';
+            if (data.probabilities.wet > 50 || data.probabilities.hot > 70) {
+                riskLevel = 'High Risk';
+                riskText = 'Challenging conditions are likely. Plan for alternatives.';
+                riskIcon = '⚠️';
+                riskColor = 'bg-red-500/20 text-red-300';
+            } else if (data.probabilities.wet > 25 || data.probabilities.hot > 50) {
+                riskLevel = 'Moderate Risk';
+                riskText = 'Some adverse conditions are possible. Be prepared.';
+                riskIcon = '🟡';
+                riskColor = 'bg-yellow-500/20 text-yellow-300';
+            }
+
+            let content = `
+            <div id="messageBox" class="p-4 rounded-lg text-white font-medium hidden no-print"></div>
+            <div class="card p-6 md:p-8">
+                <div class="flex justify-between items-start"><div><h2 class="text-3xl font-bold text-slate-100">Results for <span class="text-blue-400">${locationName}</span></h2></div><button id="print-report-btn" onclick="window.print()" class="no-print px-4 py-2 text-sm font-semibold text-white bg-slate-500 rounded-lg hover:bg-slate-600 transition">🖨️ Print Report</button></div>
+            </div>
+            <div id="overall-verdict-card" class="card p-6 text-center ${riskColor}">
+                <p class="text-5xl">${riskIcon}</p>
+                <h3 class="text-2xl font-bold mt-2">${riskLevel}</h3>
+                <p class="text-lg">${riskText}</p>
+            </div>
+            <div class="card p-6 md:p-8"><h3 class="text-2xl font-bold text-slate-100 mb-4">Typical Conditions for this Day</h3><div class="grid grid-cols-2 md:grid-cols-4 gap-4 text-center"><div><p class="text-sm text-slate-400">Avg. High</p><p class="text-2xl font-bold text-slate-100">${data.averages.avg_max_temp}°F</p></div><div><p class="text-sm text-slate-400">Avg. Low</p><p class="text-2xl font-bold text-slate-100">${data.averages.avg_min_temp}°F</p></div><div><p class="text-sm text-slate-400">Avg. Rain</p><p class="text-2xl font-bold text-slate-100">${data.averages.avg_precip} in</p></div><div><p class="text-sm text-slate-400">Avg. Wind</p><p class="text-2xl font-bold text-slate-100">${data.averages.avg_wind} MPH</p></div></div></div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">${createResultCard('🥵', `Hot Weather`, `> ${document.getElementById('hot_temp').value}°F`, data.probabilities.hot, 'hot')}${createResultCard('🥶', `Cold Weather`, `< ${document.getElementById('cold_temp').value}°F`, data.probabilities.cold, 'cold')}${createResultCard('💧', `Rainy Day`, `> ${document.getElementById('wet_precip').value}"`, data.probabilities.wet, 'rainy')}${createResultCard('💨', `Windy Day`, `> ${document.getElementById('windy_speed').value} MPH`, data.probabilities.windy, 'windy')}</div>
+            <div id="ai-advice-card" class="hidden card p-6 md:p-8"><h3 class="text-2xl font-bold text-slate-100 mb-4">🤖 AI-Powered Advice</h3><div id="ai-advice-loading" class="text-center"><div class="animate-spin inline-block w-6 h-6 border-4 border-indigo-500 border-t-transparent rounded-full mr-3"></div><span class="text-indigo-400 font-semibold">Generating personalized advice...</span></div><div id="ai-advice-content" class="text-slate-300 space-y-2 mt-2"></div></div>
+            ${data.time_of_day ? `<div class="card p-6 md:p-8"><h3 class="text-2xl font-bold text-slate-100 mb-4">☀️ Time-of-Day Insights</h3><div class="grid grid-cols-1 sm:grid-cols-2 gap-6"><div class="bg-sky-900/50 p-4 rounded-lg text-center"><p class="font-semibold text-sky-300">Chance of a Cool Morning</p><p class="text-5xl font-extrabold text-sky-400 mt-2">${data.time_of_day.cool_morning_prob}%</p></div><div class="bg-amber-900/50 p-4 rounded-lg text-center"><p class="font-semibold text-amber-300">Chance of a Hot Afternoon</p><p class="text-5xl font-extrabold text-amber-400 mt-2">${data.time_of_day.hot_afternoon_prob}%</p></div></div></div>` : ''}
+            <div class="card p-6 md:p-8"><h3 class="text-2xl font-bold text-slate-100 mb-2">📈 Climate Trend</h3><p id="trendSummary" class="text-slate-400 mb-4"></p><canvas id="tempTrendChart"></canvas></div>`;
+            resultsContainer.innerHTML = content;
+            const trend = data.trends.temp_trend_per_decade;
+            const trendSummaryEl = document.getElementById('trendSummary');
+            if (trend > 0.2) trendSummaryEl.innerHTML = `This period has a warming trend, with temperatures <strong class="text-red-400">increasing by ${trend}°F per decade.</strong>`;
+            else if (trend < -0.2) trendSummaryEl.innerHTML = `This period has a cooling trend, with temperatures <strong class="text-blue-400">decreasing by ${Math.abs(trend)}°F per decade.</strong>`;
+            else trendSummaryEl.innerHTML = `The temperature for this period has remained relatively <strong class="text-slate-300">stable</strong>.`;
+            renderTrendChart(data.trends);
+        }
+
+        function displayComparisonResults(data) {
+            document.getElementById('results').classList.remove('hidden');
+            const resultsContainer = document.getElementById('results');
+            const probA = data.results_A.probabilities;
+            const probB = data.results_B.probabilities;
+            let content = `
+            <div id="messageBox" class="p-4 rounded-lg text-white font-medium hidden no-print"></div>
+            <div class="card p-6 md:p-8 text-center"><div class="flex justify-between items-start"><h2 class="text-3xl font-bold text-slate-100 flex-1 text-center">Comparison: <span class="text-blue-400">${data.location_A.split(',')[0]}</span> vs <span class="text-indigo-400">${data.location_B.split(',')[0]}</span></h2><button id="print-report-btn" onclick="window.print()" class="no-print px-4 py-2 text-sm font-semibold text-white bg-slate-500 rounded-lg hover:bg-slate-600 transition">🖨️ Print Report</button></div></div>
+            <div id="ai-advice-card" class="hidden card p-6 md:p-8"><h3 class="text-2xl font-bold text-slate-100 mb-4">🤖 AI-Powered Advice</h3><div id="ai-advice-loading" class="text-center"><div class="animate-spin inline-block w-6 h-6 border-4 border-indigo-500 border-t-transparent rounded-full mr-3"></div><span class="text-indigo-400 font-semibold">Generating comparison advice...</span></div><div id="ai-advice-content" class="text-slate-300 space-y-2 mt-2"></div></div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+                <div>
+                    <h3 class="text-2xl font-bold text-center text-slate-100 mb-4">${data.location_A.split(',')[0]}</h3>
+                    <div class="space-y-4">
+                        ${createResultCard('🥵', `Hot Weather`, `> ${document.getElementById('hot_temp').value}°F`, probA.hot, 'hot', probA.hot < probB.hot ? 'winner' : '')}
+                        ${createResultCard('🥶', `Cold Weather`, `< ${document.getElementById('cold_temp').value}°F`, probA.cold, 'cold', probA.cold > probB.cold ? 'winner' : '')}
+                        ${createResultCard('💧', `Rainy Day`, `> ${document.getElementById('wet_precip').value}"`, probA.wet, 'rainy', probA.wet < probB.wet ? 'winner' : '')}
+                        ${createResultCard('💨', `Windy Day`, `> ${document.getElementById('windy_speed').value} MPH`, probA.windy, 'windy', probA.windy < probB.windy ? 'winner' : '')}
+                    </div>
+                </div>
+                <div>
+                    <h3 class="text-2xl font-bold text-center text-slate-100 mb-4">${data.location_B.split(',')[0]}</h3>
+                    <div class="space-y-4">
+                        ${createResultCard('🥵', `Hot Weather`, `> ${document.getElementById('hot_temp').value}°F`, probB.hot, 'hot', probB.hot < probA.hot ? 'winner' : '')}
+                        ${createResultCard('🥶', `Cold Weather`, `< ${document.getElementById('cold_temp').value}°F`, probB.cold, 'cold', probB.cold > probA.cold ? 'winner' : '')}
+                        ${createResultCard('💧', `Rainy Day`, `> ${document.getElementById('wet_precip').value}"`, probB.wet, 'rainy', probB.wet < probA.wet ? 'winner' : '')}
+                        ${createResultCard('💨', `Windy Day`, `> ${document.getElementById('windy_speed').value} MPH`, probB.windy, 'windy', probB.windy < probA.windy ? 'winner' : '')}
+                    </div>
+                </div>
+            </div>`;
+            resultsContainer.innerHTML = content;
+        }
+
+        function createResultCard(icon, title, subtitle, probability, colorKey, winnerClass = '') {
+            let ringColor = winnerClass === 'winner' ? 'ring-green-500/50' : 'ring-white/20';
+            const colors = { hot: { text: 'text-amber-400' }, cold: { text: 'text-sky-400' }, rainy: { text: 'text-indigo-400' }, windy: { text: 'text-slate-400' } };
+            const chanceLabel = getChanceLabel(probability);
+            return `<div class="card p-5 ring-4 ${ringColor}"><div class="flex items-center space-x-4"><div class="text-4xl">${icon}</div><div><h4 class="font-bold text-lg text-slate-100">${title}</h4><p class="text-sm text-slate-400">${subtitle}</p></div></div><div class="flex items-baseline justify-between mt-4"><span class="text-6xl font-extrabold ${colors[colorKey].text}">${probability}%</span><span class="text-slate-400 font-semibold">${chanceLabel} Chance</span></div></div>`;
+        }
+
+        function renderTrendChart(trends) {
+            const canvas = document.getElementById('tempTrendChart');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            if (trendChart) trendChart.destroy();
+            Chart.defaults.color = '#94a3b8'; // Make chart text light
+            trendChart = new Chart(ctx, { type: 'line', data: { labels: trends.years, datasets: [{ label: 'Avg. Max Temp (°F)', data: trends.avg_temps, borderColor: '#3b82f6', tension: 0.1 }, { label: 'Trendline', data: [{ x: trends.years[0], y: trends.trendline_start }, { x: trends.years[trends.years.length - 1], y: trends.trendline_end }], borderColor: '#ef4444', borderDash: [5, 5], type: 'line', pointRadius: 0 }] } });
+        }
+
+        async function searchCity(id) {
+            const searchInput = document.getElementById(`citySearch${id}`);
+            const cityName = searchInput.value.trim();
+            if (!cityName) return;
+            const geocodeUrl = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(cityName)}&format=json&limit=1`;
+            try {
+                const response = await fetch(geocodeUrl);
+                const data = await response.json();
+                if (data && data.length > 0) { updateCoordinates(id, parseFloat(data[0].lat), parseFloat(data[0].lon), data[0].display_name); }
+                else { showMessage(`Location not found: "${cityName}"`, 'bg-amber-500'); }
+            } catch (error) { showMessage('Error finding location.', 'bg-red-500'); }
+        }
+
+        function updateCoordinates(id, lat, lon, name) {
+            document.getElementById(`latitude${id}`).value = lat.toFixed(4);
+            document.getElementById(`longitude${id}`).value = lon.toFixed(4);
+            document.getElementById(`locationName${id}`).value = name;
+            let map = id === 'A' ? mapA : mapB;
+            let marker = id === 'A' ? markerA : markerB;
+            if (marker) map.removeLayer(marker);
+            marker = L.marker([lat, lon]).addTo(map).bindPopup(name).openPopup();
+            map.setView([lat, lon], map.getZoom());
+            if (id === 'A') markerA = marker; else markerB = marker;
+            checkInputs();
+        }
+
+        function populateSelectors() {
+            const monthSelect = document.getElementById('month');
+            monthSelect.innerHTML = '<option value="" disabled selected>Select Month</option>';
+            ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"].forEach((name, i) => { const option = document.createElement('option'); option.value = i + 1; option.textContent = name; monthSelect.appendChild(option); });
+        }
+
+        function updateDayOptions() {
+            const daySelect = document.getElementById('day');
+            const month = parseInt(document.getElementById('month').value);
+            if (!month) return;
+            const maxDays = new Date(2025, month, 0).getDate();
+            daySelect.innerHTML = '<option value="" disabled selected>Select Day</option>';
+            daySelect.disabled = false;
+            for (let d = 1; d <= maxDays; d++) { const option = document.createElement('option'); option.value = d; option.textContent = d; daySelect.appendChild(option); }
+            checkInputs();
+        }
+
+        function updateSliderValues() {
+            document.getElementById('hot_temp_val').textContent = document.getElementById('hot_temp').value;
+            document.getElementById('cold_temp_val').textContent = document.getElementById('cold_temp').value;
+            document.getElementById('wet_precip_val').textContent = parseFloat(document.getElementById('wet_precip').value).toFixed(2);
+            document.getElementById('windy_speed_val').textContent = document.getElementById('windy_speed').value;
+        }
+
+        function checkInputs() {
+            const canCalculateSingle = document.getElementById('month').value && document.getElementById('day').value && document.getElementById('latitudeA').value;
+            document.getElementById('calculateBtn').disabled = !canCalculateSingle;
+            const canCompare = canCalculateSingle && document.getElementById('latitudeB').value;
+            document.getElementById('compareBtn').disabled = !canCompare;
+        }
+
+        function showMessage(message, colorClass) {
+            let box = document.querySelector('#results #messageBox');
+            if (!box) {
+                const resultsDiv = document.getElementById('results');
+                const newBox = document.createElement('div');
+                newBox.id = 'messageBox';
+                resultsDiv.prepend(newBox);
+                box = newBox;
+            }
+            box.textContent = message;
+            box.className = `p-4 rounded-lg text-white font-medium`;
+            box.classList.add(colorClass);
+            box.classList.remove('hidden');
+            setTimeout(() => box.classList.add('hidden'), 5000);
+        }
+
+        function initStarfield() {
+            const canvas = document.getElementById('starfield-canvas');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+
+            let stars = [];
+            let numStars = 300;
+
+            function setCanvasSize() {
+                canvas.width = window.innerWidth;
+                canvas.height = window.innerHeight;
+            }
+
+            function createStars() {
+                stars = [];
+                for (let i = 0; i < numStars; i++) {
+                    stars.push({
+                        x: Math.random() * canvas.width,
+                        y: Math.random() * canvas.height,
+                        radius: Math.random() * 1.5 + 0.5,
+                        speed: Math.random() * 0.5 + 0.2
+                    });
+                }
+            }
+
+            function drawStars() {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = 'white';
+                stars.forEach(star => {
+                    ctx.beginPath();
+                    ctx.arc(star.x, star.y, star.radius, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+            }
+
+            function updateStars() {
+                stars.forEach(star => {
+                    star.y += star.speed;
+                    if (star.y > canvas.height) {
+                        star.y = 0;
+                        star.x = Math.random() * canvas.width;
+                    }
+                });
+            }
+
+            function animate() {
+                updateStars();
+                drawStars();
+                requestAnimationFrame(animate);
+            }
+
+            window.addEventListener('resize', () => {
+                setCanvasSize();
+                createStars();
+            });
+
+            setCanvasSize();
+            createStars();
+            animate();
+        }
+
+        window.onload = initApp;
+    </script>
+</body>
+
+</html>
